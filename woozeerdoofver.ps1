@@ -1,5 +1,6 @@
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$OutputEncoding = [System.Text.Encoding]::UTF8
+chcp 65001
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+
 param(
     [string]$TargetProcess = 'taskmgr',
     [string]$PayloadPath = '',
