@@ -71,7 +71,6 @@ $script:stubRx   = $false
 
 $script:Ansi = $false
 if (-not $env:NO_COLOR) {
-    if ($env:WT_SESSION -or $env:TERM) { $script:Ansi = $true }
     try {
         $conAsm  = [System.AppDomain]::CurrentDomain.DefineDynamicAssembly([System.Reflection.AssemblyName]::new($tag), [System.Reflection.Emit.AssemblyBuilderAccess]::Run)
         $conMod  = $conAsm.DefineDynamicModule($tag)
@@ -104,8 +103,6 @@ try { [Console]::SetWindowSize($consoleWidth, $consoleHeight) } catch { }
 try { [Console]::SetBufferSize($consoleWidth, $scrollRows) } catch { }
 try { [Console]::SetWindowSize($consoleWidth, $consoleHeight) } catch { }
 
-Clear-Host
-
 $bannerGlyphs = @{
     '#' = [char]0x2588
     '^' = [char]0x2580
@@ -131,51 +128,63 @@ $banner = foreach ($line in $bannerSpec) {
     })
 }
 
-$bannerWidth = ($banner | ForEach-Object {
-    $_.Length
-} | Measure-Object -Maximum).Maximum
+$width = 1
+foreach ($l in $banner) { if ($l.Length -gt $width) { $width = $l.Length } }
 
 $bannerPad = 0
-try { $bannerPad = [Math]::Max(0, [int](($Host.UI.RawUI.WindowSize.Width - $bannerWidth) / 2)) } catch { }
+try { $bannerPad = [Math]::Max(0, [int](($Host.UI.RawUI.WindowSize.Width - $width) / 2)) } catch { }
 
-$mode = if ($env:NO_COLOR) { 'plain' } elseif ($script:Ansi) { 'ansi' } else { 'console' }
+$build = 0
+try { $build = [Environment]::OSVersion.Version.Build } catch { }
 
-$span = [Math]::Max(1, $bannerWidth - 1)
-$colours = New-Object string[] $bannerWidth
-for ($i = 0; $i -lt $bannerWidth; $i++) {
+$depth = 'console'
+if ($env:NO_COLOR) { $depth = 'plain' }
+elseif ($build -ge 17763 -or $env:WT_SESSION -or $env:TERM_PROGRAM) { $depth = 'true' }
+elseif ($script:Ansi) { $depth = '256' }
+
+$span  = [Math]::Max(1, $width - 1)
+$codes = [string[]]::new($width)
+$steps = [int[]]::new($width)
+$ramp  = [ConsoleColor[]]@('DarkMagenta', 'Magenta', 'DarkBlue', 'Blue', 'DarkCyan', 'Cyan')
+
+for ($i = 0; $i -lt $width; $i++) {
     $rgb = Get-GradientColor ($i / [double]$span)
-    $colours[$i] = $esc + '[38;2;' + $rgb[0] + ';' + $rgb[1] + ';' + $rgb[2] + 'm'
+
+    if ($depth -eq 'true') {
+        $codes[$i] = '{0}[38;2;{1};{2};{3}m' -f $esc, $rgb[0], $rgb[1], $rgb[2]
+    } else {
+        $n = 16 + (36 * [int][Math]::Round($rgb[0] / 51.0)) + (6 * [int][Math]::Round($rgb[1] / 51.0)) + [int][Math]::Round($rgb[2] / 51.0)
+        $codes[$i] = '{0}[38;5;{1}m' -f $esc, $n
+    }
+
+    $steps[$i] = [Math]::Min([int][Math]::Floor($i * $ramp.Count / $width), $ramp.Count - 1)
 }
 
-$ramp = [ConsoleColor[]]@('DarkMagenta', 'Magenta', 'DarkBlue', 'Blue', 'DarkCyan', 'Cyan')
-$band = [Math]::Max(1, [int][Math]::Ceiling($bannerWidth / [double]$ramp.Count))
-
 Clear-Host
-Write-Host ''
+[Console]::WriteLine()
 
 foreach ($line in $banner) {
-    if ($bannerPad -gt 0) { Write-Host (' ' * $bannerPad) -NoNewline }
+    if ($bannerPad -gt 0) { [Console]::Write(' ' * $bannerPad) }
 
     for ($i = 0; $i -lt $line.Length; $i++) {
         $glyph = $line[$i]
 
-        if ($glyph -eq ' ' -or $mode -eq 'plain') {
-            Write-Host $glyph -NoNewline
-            continue
-        }
-
-        if ($mode -eq 'ansi') {
-            Write-Host ($colours[$i] + $glyph) -NoNewline
+        if ($depth -eq 'plain' -or $glyph -eq ' ') {
+            [Console]::Write($glyph)
+        } elseif ($depth -eq 'console') {
+            try { [Console]::ForegroundColor = $ramp[$steps[$i]] } catch { }
+            [Console]::Write($glyph)
         } else {
-            $step = [Math]::Min([int][Math]::Floor($i / $band), $ramp.Count - 1)
-            Write-Host $glyph -NoNewline -ForegroundColor $ramp[$step]
+            [Console]::Write($codes[$i])
+            [Console]::Write($glyph)
         }
     }
 
-    Write-Host ''
+    [Console]::WriteLine()
 }
 
-Write-Host ''
+[Console]::ResetColor()
+[Console]::WriteLine()
 
 function Log {
     param($Message, [string]$Type = 'Info')
@@ -341,8 +350,8 @@ try {
     PI 'NtWriteVirtualMemory'    'ntdll.dll' ([Int32]) @([IntPtr],[IntPtr],[Byte[]],[UIntPtr],[UIntPtr].MakeByRefType())
     PI 'NtReadVirtualMemory'     'ntdll.dll' ([Int32]) @([IntPtr],[IntPtr],[Byte[]],[UIntPtr],[UIntPtr].MakeByRefType())
     PI 'NtAllocateVirtualMemory' 'ntdll.dll' ([Int32]) @([IntPtr],[IntPtr].MakeByRefType(),[IntPtr],[IntPtr].MakeByRefType(),[UInt32],[UInt32])
-    PI 'NtProtectVirtualMemory'  'ntdll.dll' ([Int32]) @([IntPtr],[IntPtr].MakeByRefType(),[IntPtr].MakeByRefType(),[UInt32],[UInt32].MakeByRefType())
-    PI 'NtFreeVirtualMemory'     'ntdll.dll' ([Int32]) @([IntPtr],[IntPtr].MakeByRefType(),[IntPtr].MakeByRefType(),[UInt32])
+    PI 'NtProtectVirtualMemory'  'ntdll.dll' ([Int32]) @([IntPtr],[IntPtr].MakeByRefType(),[IntPtr],[IntPtr].MakeByRefType(),[UInt32],[UInt32].MakeByRefType())
+    PI 'NtFreeVirtualMemory'     'ntdll.dll' ([Int32]) @([IntPtr],[IntPtr].MakeByRefType(),[IntPtr],[IntPtr].MakeByRefType(),[UInt32])
     PI 'NtCreateThreadEx'        'ntdll.dll' ([Int32]) @([IntPtr].MakeByRefType(),[UInt32],[IntPtr],[IntPtr],[IntPtr],[IntPtr],[UInt32],[IntPtr],[IntPtr],[IntPtr],[IntPtr])
     PI 'NtClose'                 'ntdll.dll' ([Int32]) @([IntPtr])
     PI 'NtWaitForSingleObject'   'ntdll.dll' ([Int32]) @([IntPtr],[Bool],[IntPtr])
