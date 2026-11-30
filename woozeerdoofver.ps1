@@ -307,8 +307,8 @@ try {
 
     PI 'NtWriteVirtualMemory'    'ntdll.dll' ([Int32]) @([IntPtr],[IntPtr],[Byte[]],[UIntPtr],[UIntPtr].MakeByRefType())
     PI 'NtAllocateVirtualMemory' 'ntdll.dll' ([Int32]) @([IntPtr],[IntPtr].MakeByRefType(),[IntPtr],[IntPtr].MakeByRefType(),[UInt32],[UInt32])
-    PI 'NtProtectVirtualMemory'  'ntdll.dll' ([Int32]) @([IntPtr],[IntPtr].MakeByRefType(),[IntPtr],[IntPtr].MakeByRefType(),[UInt32],[UInt32].MakeByRefType())
-    PI 'NtFreeVirtualMemory'     'ntdll.dll' ([Int32]) @([IntPtr],[IntPtr].MakeByRefType(),[IntPtr],[IntPtr].MakeByRefType(),[UInt32])
+    PI 'NtProtectVirtualMemory'  'ntdll.dll' ([Int32]) @([IntPtr],[IntPtr].MakeByRefType(),[IntPtr].MakeByRefType(),[IntPtr],[IntPtr].MakeByRefType())
+    PI 'NtFreeVirtualMemory'     'ntdll.dll' ([Int32]) @([IntPtr],[IntPtr].MakeByRefType(),[IntPtr].MakeByRefType(),[UInt32])
     PI 'NtCreateThreadEx'        'ntdll.dll' ([Int32]) @([IntPtr].MakeByRefType(),[UInt32],[IntPtr],[IntPtr],[IntPtr],[IntPtr],[UInt32],[IntPtr],[IntPtr],[IntPtr],[IntPtr])
     PI 'NtClose'                 'ntdll.dll' ([Int32]) @([IntPtr])
     PI 'NtWaitForSingleObject'   'ntdll.dll' ([Int32]) @([IntPtr],[Bool],[IntPtr])
@@ -403,10 +403,11 @@ function Alloc {
 
 function Prot {
     param($nt, [IntPtr]$procHandle, [IntPtr]$addr, [Int64]$size, [UInt32]$protect)
-    $a = $addr
-    $s = [IntPtr]$size
-    $old = [UInt32]0
-    $sts = $nt::NtProtectVirtualMemory($procHandle, [ref]$a, [ref]$s, $protect, [ref]$old)
+    [IntPtr]$a   = $addr
+    [IntPtr]$s   = [IntPtr]$size
+    [IntPtr]$new = [IntPtr]$protect
+    [IntPtr]$old = [IntPtr]::Zero
+    $sts = $nt::NtProtectVirtualMemory($procHandle, [ref]$a, [ref]$s, $new, [ref]$old)
     if ($sts -ne 0) { throw "NtProtectVirtualMemory failed 0x$(($sts -band 0xFFFFFFFF).ToString('X'))" }
 }
 
