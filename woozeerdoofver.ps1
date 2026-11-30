@@ -1,5 +1,7 @@
-chcp 65001
+chcp 65001 | Out-Null
+
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$OutputEncoding = [Console]::OutputEncoding
 
 param(
     [string]$TargetProcess = 'taskmgr',
@@ -62,115 +64,102 @@ try { [Console]::SetBufferSize($consoleWidth, $scrollRows) } catch { }
 try { [Console]::SetWindowSize($consoleWidth, $consoleHeight) } catch { }
 
 Clear-Host
+$esc = [char]27
 
 $bannerGlyphs = @{
-    '0' = [char]0x2580; '1' = [char]0x2584; '2' = [char]0x2588; '3' = [char]0x258C
-    '4' = [char]0x2590; '5' = [char]0x2591; '6' = [char]0x2592; '7' = [char]0x2593
-    '8' = [char]0x25A0
+    '#' = [char]0x2588
+    '^' = [char]0x2580
+    '_' = [char]0x2584
 }
+
 $bannerSpec = @(
     '    #       #^               # '
     '_^^_# _^^_ ^#^ ^ _^^_# _^^_ ^#^'
     '#  _^ #^^^  #  # #  _^ #  #  # '
     ' ^^ ^  ^^^  ^  ^  ^^ ^ ^  ^  ^ '
-) | ForEach-Object {
-    $_.Replace('#', [string][char]0x2588).
-       Replace('^', [string][char]0x2580).
-       Replace('_', [string][char]0x2584)
-}
+)
+
 $banner = foreach ($line in $bannerSpec) {
     -join ($line.ToCharArray() | ForEach-Object {
         $key = [string]$_
-        if ($bannerGlyphs.ContainsKey($key)) { $bannerGlyphs[$key] } else { $_ }
+
+        if ($bannerGlyphs.ContainsKey($key)) {
+            $bannerGlyphs[$key]
+        } else {
+            $_
+        }
     })
 }
-$bannerCuts = @(8, 16, 33, 41, 46, 62)
 
-$bannerWidth = 0
-foreach ($line in $banner) { if ($line.Length -gt $bannerWidth) { $bannerWidth = $line.Length } }
-$bannerRows  = @($banner).Count
-$bannerLines = @(foreach ($line in $banner) { $line.PadRight($bannerWidth) })
+$bannerWidth = ($banner | ForEach-Object {
+    $_.Length
+} | Measure-Object -Maximum).Maximum
 
-$bannerPad = 0
-try { $bannerPad = [Math]::Max(0, [int](([Console]::WindowWidth - $bannerWidth) / 2)) } catch { $bannerPad = 0 }
+$bannerPad = [Math]::Max(
+    0,
+    [int](($Host.UI.RawUI.WindowSize.Width - $bannerWidth) / 2)
+)
 
 $bannerGradient = @(
     ,@(213, 150, 255)
     ,@(148, 114, 173)
-    ,@( 94, 143, 240)
-    ,@( 56, 217, 240)
+    ,@(94, 143, 240)
+    ,@(56, 217, 240)
 )
-$arrowSweep = 12
-$script:LogSteps = 0
 
-function Mix {
-    param([double]$T, [array]$Stops)
+function Get-GradientColor {
+    param([double]$T)
 
-    if ($T -lt 0) { $T = 0 } elseif ($T -gt 1) { $T = 1 }
-    $span  = $Stops.Count - 1
-    $pos   = $T * $span
-    $index = [Math]::Min([int][Math]::Floor($pos), $span - 1)
-    $frac  = $pos - $index
-    $from  = $Stops[$index]
-    $to    = $Stops[$index + 1]
+    $T = [Math]::Max(0, [Math]::Min(1, $T))
+    $position = $T * ($bannerGradient.Count - 1)
+    $index = [Math]::Min(
+        [int][Math]::Floor($position),
+        $bannerGradient.Count - 2
+    )
+
+    $fraction = $position - $index
+    $from = $bannerGradient[$index]
+    $to = $bannerGradient[$index + 1]
 
     @(
-        [int][Math]::Round($from[0] + ($to[0] - $from[0]) * $frac)
-        [int][Math]::Round($from[1] + ($to[1] - $from[1]) * $frac)
-        [int][Math]::Round($from[2] + ($to[2] - $from[2]) * $frac)
+        [int]($from[0] + ($to[0] - $from[0]) * $fraction)
+        [int]($from[1] + ($to[1] - $from[1]) * $fraction)
+        [int]($from[2] + ($to[2] - $from[2]) * $fraction)
     )
 }
 
-function Grad {
-    param([string]$Line, [int]$Row, [int]$Pad = 0)
-
-    $span = [Math]::Max($bannerWidth, $Line.Length - $Pad)
-    $text = [System.Text.StringBuilder]::new()
-
-    for ($col = 0; $col -lt $Line.Length; $col++) {
-        $glyph = $Line[$col]
-        if ($glyph -eq ' ') { [void]$text.Append(' '); continue }
-
-        $artCol = [Math]::Max(0, $col - $Pad)
-        $t      = 0.75 * ($artCol / [double]$span) + 0.25 * ($Row / [double]$bannerRows)
-        $rgb    = Mix $t $bannerGradient
-        [void]$text.Append($esc + '[38;2;' + $rgb[0] + ';' + $rgb[1] + ';' + $rgb[2] + 'm' + $glyph)
-    }
-
-    [void]$text.Append($sgr.Reset)
-    $text.ToString()
-}
-
-$bannerFrame = @(foreach ($line in $bannerLines) { (' ' * $bannerPad) + $line })
-
+Clear-Host
 Write-Host ''
-if (-not $script:Ansi) {
-    foreach ($line in $bannerFrame) { Write-Host $line -ForegroundColor Magenta }
-} else {
-    $revealTop = $null
-    try { $revealTop = [Console]::CursorTop } catch { $revealTop = $null }
-    if ($null -ne $revealTop -and [Console]::WindowHeight -le ($bannerRows + 6)) { $revealTop = $null }
 
-    if ($null -eq $revealTop) {
-        for ($row = 0; $row -lt $bannerRows; $row++) { Write-Host (Grad $bannerFrame[$row] $row $bannerPad) }
-    } else {
-        $drawn = $false
-        foreach ($cut in $bannerCuts) {
-            if ($drawn) {
-                try { [Console]::SetCursorPosition(0, $revealTop) } catch { $revealTop = $null; break }
-            }
-            for ($row = 0; $row -lt $bannerRows; $row++) {
-                $line = $bannerFrame[$row]
-                Write-Host (Grad $line.Substring(0, [Math]::Min($bannerPad + $cut + 1, $line.Length)) $row $bannerPad)
-            }
-            $drawn = $true
-            Start-Sleep -Milliseconds 55
+foreach ($line in $banner) {
+    $builder = [System.Text.StringBuilder]::new()
+
+    [void]$builder.Append(' ' * $bannerPad)
+
+    for ($i = 0; $i -lt $line.Length; $i++) {
+        $glyph = $line[$i]
+
+        if ($glyph -eq ' ') {
+            [void]$builder.Append(' ')
+            continue
         }
-        if ($null -eq $revealTop) {
-            for ($row = 0; $row -lt $bannerRows; $row++) { Write-Host (Grad $bannerFrame[$row] $row $bannerPad) }
-        }
+
+        $rgb = Get-GradientColor (
+            $i / [double]$bannerWidth
+        )
+
+        [void]$builder.Append(
+            "$esc[38;2;$($rgb[0]);$($rgb[1]);$($rgb[2])m"
+        )
+
+        [void]$builder.Append($glyph)
     }
+
+    [void]$builder.Append("$esc[0m")
+
+    [Console]::WriteLine($builder.ToString())
 }
+
 Write-Host ''
 
 function Log {
