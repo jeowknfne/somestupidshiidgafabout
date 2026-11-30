@@ -71,6 +71,7 @@ $script:stubRx   = $false
 
 $script:Ansi = $false
 if (-not $env:NO_COLOR) {
+    if ($env:WT_SESSION -or $env:TERM) { $script:Ansi = $true }
     try {
         $conAsm  = [System.AppDomain]::CurrentDomain.DefineDynamicAssembly([System.Reflection.AssemblyName]::new($tag), [System.Reflection.Emit.AssemblyBuilderAccess]::Run)
         $conMod  = $conAsm.DefineDynamicModule($tag)
@@ -92,9 +93,7 @@ if (-not $env:NO_COLOR) {
             $null = $con::SetConsoleMode($hOut, [UInt32]($mode -bor 0x0004))
             $script:Ansi = $true
         }
-    } catch {
-        $script:Ansi = $false
-    }
+    } catch { }
 }
 
 $consoleWidth  = 99
@@ -139,34 +138,41 @@ $bannerWidth = ($banner | ForEach-Object {
 $bannerPad = 0
 try { $bannerPad = [Math]::Max(0, [int](($Host.UI.RawUI.WindowSize.Width - $bannerWidth) / 2)) } catch { }
 
+$mode = if ($env:NO_COLOR) { 'plain' } elseif ($script:Ansi) { 'ansi' } else { 'console' }
+
+$span = [Math]::Max(1, $bannerWidth - 1)
+$colours = New-Object string[] $bannerWidth
+for ($i = 0; $i -lt $bannerWidth; $i++) {
+    $rgb = Get-GradientColor ($i / [double]$span)
+    $colours[$i] = $esc + '[38;2;' + $rgb[0] + ';' + $rgb[1] + ';' + $rgb[2] + 'm'
+}
+
+$ramp = [ConsoleColor[]]@('DarkMagenta', 'Magenta', 'DarkBlue', 'Blue', 'DarkCyan', 'Cyan')
+$band = [Math]::Max(1, [int][Math]::Ceiling($bannerWidth / [double]$ramp.Count))
+
 Clear-Host
 Write-Host ''
 
 foreach ($line in $banner) {
-    $builder = [System.Text.StringBuilder]::new()
-
-    [void]$builder.Append(' ' * $bannerPad)
+    if ($bannerPad -gt 0) { Write-Host (' ' * $bannerPad) -NoNewline }
 
     for ($i = 0; $i -lt $line.Length; $i++) {
         $glyph = $line[$i]
 
-        if ($glyph -eq ' ') {
-            [void]$builder.Append(' ')
+        if ($glyph -eq ' ' -or $mode -eq 'plain') {
+            Write-Host $glyph -NoNewline
             continue
         }
 
-        $rgb = Get-GradientColor ($i / [double]$bannerWidth)
-
-        [void]$builder.Append(
-            "$esc[38;2;$($rgb[0]);$($rgb[1]);$($rgb[2])m"
-        )
-
-        [void]$builder.Append($glyph)
+        if ($mode -eq 'ansi') {
+            Write-Host ($colours[$i] + $glyph) -NoNewline
+        } else {
+            $step = [Math]::Min([int][Math]::Floor($i / $band), $ramp.Count - 1)
+            Write-Host $glyph -NoNewline -ForegroundColor $ramp[$step]
+        }
     }
 
-    [void]$builder.Append($esc + '[0m')
-
-    [Console]::WriteLine($builder.ToString())
+    Write-Host ''
 }
 
 Write-Host ''
