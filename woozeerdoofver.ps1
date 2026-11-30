@@ -28,6 +28,11 @@ $sgr = @{
     Error     = $esc + '[38;2;230;90;90m'
 }
 
+$arrowSweep      = 10
+$script:LogSteps = 0
+$script:stubPage = [IntPtr]::Zero
+$script:stubRx   = $false
+
 $script:Ansi = $false
 if (-not $env:NO_COLOR) {
     try {
@@ -96,10 +101,8 @@ $bannerWidth = ($banner | ForEach-Object {
     $_.Length
 } | Measure-Object -Maximum).Maximum
 
-$bannerPad = [Math]::Max(
-    0,
-    [int](($Host.UI.RawUI.WindowSize.Width - $bannerWidth) / 2)
-)
+$bannerPad = 0
+try { $bannerPad = [Math]::Max(0, [int](($Host.UI.RawUI.WindowSize.Width - $bannerWidth) / 2)) } catch { }
 
 $bannerGradient = @(
     ,@(213, 150, 255)
@@ -178,7 +181,7 @@ function Log {
     if ($script:Ansi) {
         $phase = $script:LogSteps % (2 * $arrowSweep)
         if ($phase -lt $arrowSweep) { $t = $phase / [double]$arrowSweep } else { $t = (2 * $arrowSweep - $phase) / [double]$arrowSweep }
-        $rgb = Mix $t $bannerGradient
+        $rgb = Get-GradientColor $t
         $script:LogSteps = $script:LogSteps + 1
         $arrow = $esc + '[38;2;' + $rgb[0] + ';' + $rgb[1] + ';' + $rgb[2] + 'm>'
         Write-Host ($sgr.Timestamp + '[' + $timestamp + ']' + $sgr.Reset + ' ' + $arrow + $sgr.Reset + ' ' + $tone + $Message + $sgr.Reset)
@@ -463,7 +466,7 @@ function Preload {
 
 function Stub {
     param($nt, [IntPtr]$procHandle)
-    if ($script:stubPage -ne $null -and $script:stubPage -ne [IntPtr]::Zero) { return $script:stubPage }
+    if ($script:stubPage -ne [IntPtr]::Zero) { return $script:stubPage }
     $addr = [IntPtr]::Zero
     $size = [IntPtr]0x1000
     $sts = $nt::NtAllocateVirtualMemory($procHandle, [ref]$addr, [IntPtr]::Zero, [ref]$size, 0x3000, 0x04)
@@ -906,7 +909,7 @@ function Map {
 
     if (-not (Alive $nt $procHandle)) { throw "target died before entry point" }
 
-    if ($script:stubPage -ne $null -and $script:stubPage -ne [IntPtr]::Zero) {
+    if ($script:stubPage -ne [IntPtr]::Zero) {
         $a = $script:stubPage
         $s = [IntPtr]0
         $null = $nt::NtFreeVirtualMemory($procHandle, [ref]$a, [ref]$s, 0x8000)
