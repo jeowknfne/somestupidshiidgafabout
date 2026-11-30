@@ -1,8 +1,3 @@
-chcp 65001 | Out-Null
-
-[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-$OutputEncoding = [Console]::OutputEncoding
-
 param(
     [string]$TargetProcess = 'taskmgr',
     [string]$PayloadPath = '',
@@ -11,6 +6,12 @@ param(
     [int[]]$SeedGlobalRvas = @(0x1DEA30),
     [switch]$ShowInfo
 )
+
+chcp 65001 | Out-Null
+
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$OutputEncoding = [Console]::OutputEncoding
+
 
 $ErrorActionPreference = 'Stop'
 
