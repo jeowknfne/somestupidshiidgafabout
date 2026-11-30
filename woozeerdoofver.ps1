@@ -1,3 +1,5 @@
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.Encoding]::UTF8
 param(
     [string]$TargetProcess = 'taskmgr',
     [string]$PayloadPath = '',
@@ -66,11 +68,15 @@ $bannerGlyphs = @{
     '8' = [char]0x25A0
 }
 $bannerSpec = @(
-    '    █       █▀               █ '
-    '▄▀▀▄█ ▄▀▀▄ ▀█▀ ▀ ▄▀▀▄█ ▄▀▀▄ ▀█▀'
-    '█  ▄▀ █▀▀▀  █  █ █  ▄▀ █  █  █ '
-    ' ▀▀ ▀  ▀▀▀  ▀  ▀  ▀▀ ▀ ▀  ▀  ▀ '
-)
+    '    #       #^               # '
+    '_^^_# _^^_ ^#^ ^ _^^_# _^^_ ^#^'
+    '#  _^ #^^^  #  # #  _^ #  #  # '
+    ' ^^ ^  ^^^  ^  ^  ^^ ^ ^  ^  ^ '
+) | ForEach-Object {
+    $_.Replace('#', [string][char]0x2588).
+       Replace('^', [string][char]0x2580).
+       Replace('_', [string][char]0x2584)
+}
 $banner = foreach ($line in $bannerSpec) {
     -join ($line.ToCharArray() | ForEach-Object {
         $key = [string]$_
